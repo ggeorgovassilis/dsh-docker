@@ -41,6 +41,7 @@ fi
 mounts=(
   --volume "$DSH_HOME_VOLUME:/home/node/.dsh"
   --volume "$WORKSPACE_HOST:$WORKSPACE"
+  --volume "/llm:/llm:ro"
 )
 
 # Mount your projects at the same absolute path inside the container, so a
@@ -79,10 +80,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 0.0.0.0 is not a browsable address; show one the host actually has.
+host="$BIND_ADDRESS"
+if [ "$host" = 0.0.0.0 ]; then
+  host="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  host="${host:-127.0.0.1}"
+fi
+case "$host" in
+  *:*) host="[$host]" ;;
+esac
+
+# The web UI authenticates per authority: the browser's Host and Origin must
+# agree and the authority has to be one `dsh web` accepts. The proxy forwards
+# them unchanged, so name every address the UI is opened at. Port-less entries
+# accept any port; add your DNS name or another interface address to
+# WEB_TRUSTED_HOSTS in .env if you reach the UI that way.
+web_public_url="${WEB_PUBLIC_URL:-http://${host}:${WEB_PORT}/}"
+web_trusted_hosts="${WEB_TRUSTED_HOSTS:-localhost 127.0.0.1 ${host}}"
+
+extra_args+=(--env "WEB_PUBLIC_URL=$web_public_url" --env "WEB_TRUSTED_HOSTS=$web_trusted_hosts")
+
 # Replace a container left behind by a previous run of the same profile.
 docker rm --force "$selected_name" >/dev/null 2>&1 || true
 
-docker run "${mode[@]}" --name "$selected_name" \
+docker run "${mode[@]}" --name "$selected_name" -d \
   --read-only --tmpfs '/tmp:rw,noexec,nosuid,nodev,size=256m' \
   --cap-drop ALL --security-opt 'no-new-privileges:true' \
   --pids-limit 512 --user 1000:1000 --stop-timeout 30 \
@@ -90,19 +111,14 @@ docker run "${mode[@]}" --name "$selected_name" \
   --publish "${BIND_ADDRESS}:${HTTP_PORT}:3080" \
   --publish "${BIND_ADDRESS}:${WEB_PORT}:8080" \
   --env-file "$runtime_env" "${extra_args[@]}" "${mounts[@]}" \
+  -v ./ssh/dsh_agent_ed25519:/home/node/.tools/ssh/dsh_agent_ed25519:ro \
+  --dns 192.168.188.1 --dns 192.168.1.1 --dns 100.100.100.100 --dns-search fritz.box \
   "$selected_image"
-
-# 0.0.0.0 is not a browsable address; show one the host actually has.
-host="$BIND_ADDRESS"
-if [ "$host" = 0.0.0.0 ]; then
-  host="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  host="${host:-127.0.0.1}"
-fi
 
 echo
 echo "Profile: $profile ($selected_image)"
 echo "API:     http://${host}:${HTTP_PORT}  (no authentication)"
-echo "Web UI:  http://${host}:${WEB_PORT}   (launch token in 'docker logs $selected_name')"
+echo "Web UI:  ${web_public_url}   (launch token in 'docker logs $selected_name')"
 if [ -n "$PROJECTS_PATH" ]; then
   echo "Projects: $PROJECTS_PATH (same path inside the container)"
 fi

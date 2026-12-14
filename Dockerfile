@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1.7
-
 # Base DSH runtime image. Tooling lives in Dockerfile.tools and derives from
 # this image; do not add agent CLI tools or tool credentials here.
 

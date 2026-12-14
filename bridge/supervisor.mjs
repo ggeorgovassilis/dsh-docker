@@ -28,6 +28,49 @@ const DSH_BIN = process.env.DSH_BIN || '/app/node_modules/.bin/dsh';
 const WEB_INTERNAL_HOST = process.env.WEB_INTERNAL_HOST || '127.0.0.1';
 const WEB_INTERNAL_PORT = process.env.WEB_INTERNAL_PORT || '8081';
 
+/**
+ * Browser-facing addresses `dsh web` must accept.
+ *
+ * The proxy deliberately forwards the request authority unchanged, so the
+ * fence that protects `/api` sees the browser's real `Host` and `Origin`. The
+ * listener's own bind address and loopback are accepted by DSH without help;
+ * every other authority the UI is opened at (a LAN address, a DNS name, a
+ * port-forwarded name) has to be declared here or the UI loads and then
+ * receives `403 forbidden` for every API call. Port-less entries match any
+ * port, which is what the launcher passes for the standard cases.
+ */
+const WEB_TRUSTED_HOSTS = String(process.env.WEB_TRUSTED_HOSTS ?? '')
+  .split(/[\s,]+/)
+  .filter(Boolean);
+
+/** Advertised root (printed URL, DSH_WEB_URL). Display only; it admits nothing. */
+const WEB_PUBLIC_URL = String(process.env.WEB_PUBLIC_URL ?? '').trim();
+
+/** Validate one `--trusted-host` authority before `dsh web` is launched. */
+function webTrustedHost(entry) {
+  if (/[/?#@\s]/.test(entry) || entry.includes('://')) {
+    throw new Error(`WEB_TRUSTED_HOSTS entry ${JSON.stringify(entry)} is not a bare host[:port] authority`);
+  }
+  return entry;
+}
+
+/** Validate and normalize `--public-url`. */
+function webPublicUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`WEB_PUBLIC_URL is not an absolute http(s) URL: ${JSON.stringify(value)}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`WEB_PUBLIC_URL must use http: or https:, got ${url.protocol}`);
+  }
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+    throw new Error('WEB_PUBLIC_URL must not carry credentials, a query, or a fragment');
+  }
+  return url.href;
+}
+
 // The container is capped by --memory, so a child can be killed by the kernel
 // OOM killer without any log line of its own. Read the cgroup to tell that
 // apart from a crash.
@@ -121,6 +164,35 @@ if (limits.maxBytes !== null) {
   process.stderr.write(`${JSON.stringify({ level: 'info', msg: 'container memory limit', memory: limits })}\n`);
 }
 
-launch('dsh-web', DSH_BIN, ['web', '--no-open', '--host', WEB_INTERNAL_HOST, '--port', WEB_INTERNAL_PORT]);
+let trustedHosts;
+let publicUrl;
+try {
+  trustedHosts = WEB_TRUSTED_HOSTS.map(webTrustedHost);
+  publicUrl = WEB_PUBLIC_URL === '' ? undefined : webPublicUrl(WEB_PUBLIC_URL);
+} catch (error) {
+  process.stderr.write(
+    `${JSON.stringify({ level: 'error', msg: 'invalid web UI configuration', error: error instanceof Error ? error.message : String(error) })}\n`,
+  );
+  process.exit(1);
+}
+
+const webArgs = ['web', '--no-open', '--host', WEB_INTERNAL_HOST, '--port', WEB_INTERNAL_PORT];
+for (const host of trustedHosts) webArgs.push('--trusted-host', host);
+if (publicUrl !== undefined) webArgs.push('--public-url', publicUrl);
+
+process.stderr.write(
+  `${JSON.stringify({
+    level: 'info',
+    msg: 'web ui advertised',
+    publicUrl: publicUrl ?? null,
+    trustedHosts,
+    hint:
+      trustedHosts.length === 0
+        ? 'only loopback authorities are accepted; set WEB_TRUSTED_HOSTS (and WEB_PUBLIC_URL) in .env when the UI is opened on another host or name'
+        : undefined,
+  })}\n`,
+);
+
+launch('dsh-web', DSH_BIN, webArgs);
 launch('web-proxy', process.execPath, [path.join(HERE, 'web-proxy.mjs')]);
 launch('sdk-bridge', process.execPath, [path.join(HERE, 'server.mjs')]);

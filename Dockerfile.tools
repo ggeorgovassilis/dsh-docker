@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1.7
-
 # Tool-enabled extension of the base DSH runtime. This image is selected only
 # by scripts/run.sh. Tool-specific configuration and credential storage
 # are intentionally kept out of the base image and the DSH bridge.
@@ -17,6 +15,9 @@ RUN apt-get update \
       openssh-client \
       ripgrep \
       procps \
+      jq \
+      curl \
+      python3 \
  && rm -rf /var/lib/apt/lists/*
 
 # Tool state and credentials live in a dedicated tools volume mounted by the

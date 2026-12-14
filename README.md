@@ -266,29 +266,36 @@ A few useful endpoints:
 
 ## Using the web UI
 
-The web UI is protected by a launch token. Find it in the logs:
+The web UI is protected by a launch token. The container prints the exact URL
+to open, including the address it advertises and the token:
 
 ```bash
 docker logs dsh | grep 'dsh web:'
-# dsh web: http://127.0.0.1:8081/?token=abc123…
+# dsh web: http://192.168.1.20:8080/?token=abc123…
 ```
 
-For the base container, use `docker logs dsh-base`. Then open the web UI with
-that token:
+For the base container, use `docker logs dsh-base`. Open that URL as printed;
+the token changes every time the container starts.
 
-```
-http://127.0.0.1:8080/?token=abc123…
-```
-
-(The address shown in the logs is DSH's internal loopback address; use your
-own `WEB_PORT` instead.) The token changes every time the container starts.
+The browser-facing address is advertised by `WEB_PUBLIC_URL` and accepted
+because the launcher also names it in `WEB_TRUSTED_HOSTS`. Both are derived
+from `BIND_ADDRESS` and `WEB_PORT`, so the printed URL works as-is for
+loopback and for the host's first interface address. The web UI authenticates
+**per authority** — DSH compares the page's `Origin` with the request `Host`
+and rejects `/api` calls from any address it was not told about. If you open
+the UI through another name or interface (a DNS name, a second NIC, a tunnel),
+add it to `WEB_TRUSTED_HOSTS` in `.env` and set `WEB_PUBLIC_URL` to the URL you
+actually use, then recreate the container. Otherwise the page loads and every
+action fails with `403 forbidden` (see Troubleshooting).
 
 ### Connecting JaboDSH (VS Code)
 
 JaboDSH is a VS Code client for DSH. To connect it:
 
-1. In JaboDSH, set the connection mode to `custom` and the server URL to
-   `http://127.0.0.1:8080` (or your `WEB_PORT`).
+1. In JaboDSH, set the connection mode to `custom` and the server URL to the
+   same authority you would open in a browser, for example
+   `http://192.168.1.20:8080` (or your `WEB_PORT`). Native clients send no
+   `Origin`, but the request `Host` still has to be a trusted authority.
 2. Run **Authorize External Connection** and paste the launch token from the
    `dsh web:` log line.
 
@@ -315,6 +322,10 @@ scripts/update-dsh.sh next
 This updates to the newest DSH version, rebuilds both images, and runs a basic
 self-test. It does not commit anything; review the changes it prints before
 committing them.
+
+Re-running the script after a failure (for example a network error) resumes the
+build: completed images and unchanged dependency locks are skipped, and Docker
+reuses the cached layers of the image that failed.
 
 To roll back, keep the previous images around and re-run the appropriate
 wrapper with the previous `IMAGE_TAG` in `.env`.
@@ -380,6 +391,29 @@ process.
 **The web UI token changed.** The token is regenerated on every start; read the
 current one with `docker logs dsh | grep 'dsh web:'` for the tools
 container or `docker logs dsh-base | grep 'dsh web:'` for the base container.
+
+**The web UI loads but no action works.** A page that renders and then fails to
+create sessions, send prompts or show models is the signature of a `403
+forbidden` on `/api`: the address in the browser's address bar is not an
+authority the fence accepts. Open the URL exactly as `dsh web:` prints it, and
+if you need another name or interface address, set `WEB_PUBLIC_URL` and add the
+authority to `WEB_TRUSTED_HOSTS` in `.env`, then recreate the container:
+
+```bash
+docker logs dsh | grep 'web ui advertised'   # the publicUrl and trustedHosts in force
+docker logs dsh | grep 'web proxy request'   # status and duration; failures always, every request at LOG_LEVEL=debug
+```
+
+The launch token is checked on the page navigation only; it does not make an
+untrusted authority trustworthy. `401 unauthorized` means the authority is
+accepted but the cookie is missing (open the printed URL), while `403
+forbidden` means the authority itself was not declared.
+
+**What is the web proxy doing right now?** `GET /__web-proxy/status` returns
+JSON counters (request totals by status class, in-flight requests, WebSocket
+upgrades, upstream errors, uptime). Set `WEB_PROXY_TIMEOUT_MS` to give an
+upstream response a deadline (disabled by default, because long-running
+requests are normal), and `WEB_PROXY_STATUS=0` to turn the counters off.
 
 ## Where DSH and tools keep their data
 

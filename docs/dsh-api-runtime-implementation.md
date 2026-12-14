@@ -606,6 +606,9 @@ The scripts are thin wrappers over Docker; behaviour is specified here rather th
 - Load and validate `.env`.
 - Read the pinned DSH version from `package.json` and pass it as the `DSH_VERSION` build arg.
 - Build the base image with BuildKit, passing `IMAGE_VERSION` and `IMAGE_REVISION`.
+- Record a fingerprint of the build inputs in an image label and skip an image
+  that already matches it, so re-running after a failure resumes at the
+  unfinished image instead of starting over.
 - Build the tools image with `BASE_IMAGE` set to the exact base image reference.
 - Tag `${IMAGE_REPOSITORY}:${IMAGE_TAG}` and `${TOOLS_IMAGE_REPOSITORY}:${IMAGE_TAG}`.
 - Default `IMAGE_TAG` to the pinned DSH version when empty.
@@ -683,9 +686,9 @@ scripts/update-dsh.sh 0.2.2-rc.5
 Steps:
 
 1. Resolve the requested channel to an exact version with `npm view "@deepseek-ai/dsh@${channel}" version` in a disposable Node container.
-2. Refuse to continue if the version is unchanged.
+2. If the version is already pinned, skip the dependency edit and resume the build; network failures can abort the build at any point, and re-running continues from the unfinished step.
 3. Update `package.json`'s exact `@deepseek-ai/dsh` dependency and `.env` `IMAGE_TAG`.
-4. Regenerate `package-lock.json` in a disposable Node container: `npm install --package-lock-only --ignore-scripts`.
+4. Regenerate `package-lock.json` in a disposable Node container when it does not already pin the resolved version: `npm install --package-lock-only --ignore-scripts`.
 5. Run `scripts/build.sh` and `scripts/smoke.sh` (both image variants).
 6. Print the diff and the rollback tag. Do **not** auto-commit.
 7. In CI, open a PR with the version, lockfile, and test result.
