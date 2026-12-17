@@ -10,7 +10,6 @@ RUN apt-get update \
  && apt-get install --yes --no-install-recommends \
       docker-buildx \
       docker-cli \
-      gh \
       git \
       openssh-client \
       ripgrep \
@@ -19,6 +18,57 @@ RUN apt-get update \
       curl \
       python3 \
  && rm -rf /var/lib/apt/lists/*
+
+# Each extra tool gets its own RUN layer, so a failed install keeps the tools
+# installed in the earlier layers when the build is retried.
+
+# Docker Compose v2 CLI plugin, so `docker compose` works against the host
+# daemon (Debian ships Compose v2 as the docker-compose package).
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends docker-compose \
+ && rm -rf /var/lib/apt/lists/* \
+ && docker compose version
+
+# ShellCheck for linting repository shell scripts.
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends shellcheck \
+ && rm -rf /var/lib/apt/lists/* \
+ && shellcheck --version
+
+# GNU make for projects whose build or test steps assume it.
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends make \
+ && rm -rf /var/lib/apt/lists/* \
+ && make --version
+
+# wget for scripts that expect it instead of curl.
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends wget \
+ && rm -rf /var/lib/apt/lists/* \
+ && wget --version
+
+# Debian's gh (2.46.0) hits GraphQL Projects (classic) deprecation errors on
+# `gh issue view --comments` and `gh pr edit`. Install a pinned upstream release
+# at /usr/bin/gh so scripts/gh-auth.sh's entrypoint stays valid.
+ARG GH_VERSION=2.107.0
+RUN architecture="$(dpkg --print-architecture)" \
+ && tarball="gh_${GH_VERSION}_linux_${architecture}.tar.gz" \
+ && curl -fsSL -o "/tmp/${tarball}" \
+      "https://github.com/cli/cli/releases/download/v${GH_VERSION}/${tarball}" \
+ && curl -fsSL -o /tmp/gh_checksums.txt \
+      "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_checksums.txt" \
+ && (cd /tmp && grep " ${tarball}\$" gh_checksums.txt | sha256sum --check --status) \
+ && tar -xzf "/tmp/${tarball}" -C /tmp \
+ && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${architecture}/bin/gh" /usr/bin/gh \
+ && rm -rf "/tmp/${tarball}" /tmp/gh_checksums.txt \
+      "/tmp/gh_${GH_VERSION}_linux_${architecture}" \
+ && gh --version
+
+# Set the commit identity system-wide so agents do not need per-command
+# user.name/user.email overrides; repo-local config and the tools-volume
+# GIT_CONFIG_GLOBAL still take precedence.
+RUN git config --system user.name "George Georgovassilis" \
+ && git config --system user.email "george@georgovassilis.com"
 
 # Tool state and credentials live in a dedicated tools volume mounted by the
 # tools wrapper at /home/node/.tools. This image deliberately does not define

@@ -104,14 +104,15 @@ extra_args+=(--env "WEB_PUBLIC_URL=$web_public_url" --env "WEB_TRUSTED_HOSTS=$we
 docker rm --force "$selected_name" >/dev/null 2>&1 || true
 
 docker run "${mode[@]}" --name "$selected_name" -d \
-  --read-only --tmpfs '/tmp:rw,noexec,nosuid,nodev,size=256m' \
   --cap-drop ALL --security-opt 'no-new-privileges:true' \
   --pids-limit 512 --user 1000:1000 --stop-timeout 30 \
   --memory "$MEMORY_LIMIT" --cpus "$CPU_LIMIT" \
   --publish "${BIND_ADDRESS}:${HTTP_PORT}:3080" \
   --publish "${BIND_ADDRESS}:${WEB_PORT}:8080" \
   --env-file "$runtime_env" "${extra_args[@]}" "${mounts[@]}" \
+  --network ai-eval-net \
   -v ./ssh/dsh_agent_ed25519:/home/node/.tools/ssh/dsh_agent_ed25519:ro \
+  -v /tmp:/tmp \
   --dns 192.168.188.1 --dns 192.168.1.1 --dns 100.100.100.100 --dns-search fritz.box \
   "$selected_image"
 
