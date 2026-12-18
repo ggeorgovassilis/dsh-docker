@@ -103,7 +103,9 @@ Common core settings (present in both configuration files):
 The image bakes a tracked DSH profile overlay, [`dsh-overlay.yml`](dsh-overlay.yml),
 into `/app/dsh-overlay.yml` and passes it with `--patch` to both DSH processes
 (the web UI and the SDK bridge). `--patch` rows are applied after the profile
-layer and take highest precedence.
+layer and take highest precedence. The overlay must be readable by the runtime
+user (mode `0644`); the Dockerfile normalises the copied mode so a restrictive
+checkout umask cannot break DSH startup.
 
 The overlay currently sets the `bash-sandbox` tool's foreground command timeout
 to **300 seconds** (`timeoutMs: 300000`, `maxOutputBytes: 16000`), because the

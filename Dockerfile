@@ -48,7 +48,9 @@ RUN npm install --global --ignore-scripts --no-audit --no-fund "pnpm@${PNPM_VERS
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
-COPY dsh-overlay.yml /app/dsh-overlay.yml
+# Normalise the mode so the runtime user can read the overlay regardless of
+# the checkout umask.
+COPY --chmod=0644 dsh-overlay.yml /app/dsh-overlay.yml
 COPY bridge ./bridge
 
 # NODE_ENV is deliberately not set: agent-run commands inherit this

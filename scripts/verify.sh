@@ -49,10 +49,11 @@ docker run --rm --entrypoint sh "$tools_image" -c \
 docker run --rm --entrypoint sh "$base_image" -c 'pnpm --version' >/dev/null \
   || die "base image is missing pnpm"
 
-# The tracked profile overlay must be baked into the base image and passed to
-# both DSH processes.
-docker run --rm --entrypoint sh "$base_image" -c 'test -s /app/dsh-overlay.yml' >/dev/null \
-  || die "base image is missing /app/dsh-overlay.yml"
+# The tracked profile overlay must be baked into the base image, readable by
+# the runtime user, and passed to both DSH processes.
+docker run --rm --entrypoint sh "$base_image" -c \
+  'grep -q -- "timeoutMs: 300000" /app/dsh-overlay.yml && grep -q -- "maxOutputBytes: 16000" /app/dsh-overlay.yml' \
+  >/dev/null || die "base image is missing a readable /app/dsh-overlay.yml with the expected sandbox limits"
 grep -q -- 'dsh-overlay.yml' bridge/supervisor.mjs \
   || die "supervisor.mjs must pass the profile overlay to dsh web"
 grep -q -- 'dsh-overlay.yml' bridge/config.mjs \
