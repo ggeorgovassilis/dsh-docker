@@ -95,7 +95,7 @@ export function loadConfig(env = process.env) {
     httpBind,
     httpPort,
     dshBin,
-    dshArgs: Object.freeze(['--profile', 'sdk']),
+    dshArgs: Object.freeze(['--profile', 'sdk', '--patch', path.join(APP_ROOT, 'dsh-overlay.yml')]),
     dshCwd,
     dshHome,
     provider,

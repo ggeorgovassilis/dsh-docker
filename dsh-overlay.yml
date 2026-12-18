@@ -1,0 +1,11 @@
+# DSH profile overlay baked into the runtime image and passed with --patch.
+# It is applied after the profile layer, so it takes highest precedence.
+#
+# A patch row that targets an existing entry replaces that entry's config
+# wholesale instead of deep-merging it. Every field the base profile sets must
+# therefore be restated here, even when only one of them is changing.
+- id: bash-sandbox
+  name: '@deepseek-ai/dsh-bash-sandbox'
+  config:
+    timeoutMs: 300000
+    maxOutputBytes: 16000

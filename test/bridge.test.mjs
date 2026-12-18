@@ -7,6 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -155,7 +156,12 @@ describe('configuration', () => {
     assert.equal(config.httpPort, 0);
     assert.equal(config.provider, 'deepseek-official');
     assert.equal(config.model, 'deepseek-v4-flash');
-    assert.deepEqual(config.dshArgs, ['--profile', 'sdk']);
+    assert.deepEqual(config.dshArgs, [
+      '--profile',
+      'sdk',
+      '--patch',
+      path.join(ROOT, 'dsh-overlay.yml'),
+    ]);
     assert.equal(config.enableApprovals, false);
     assert.equal(config.enableUserQuestions, false);
     assert.equal(config.telemetryMode, 'DISABLED');
@@ -178,6 +184,27 @@ describe('configuration', () => {
     for (const address of ['0.0.0.0', '::', '192.168.1.10', '10.0.0.1']) {
       assert.equal(isLoopback(address), false, address);
     }
+  });
+});
+
+describe('DSH profile overlay', () => {
+  it('raises the bash sandbox foreground timeout and restates the replaced config', async () => {
+    const overlay = await readFile(path.join(ROOT, 'dsh-overlay.yml'), 'utf8');
+    assert.match(overlay, /^\s*-\s+id:\s*bash-sandbox\s*$/m);
+    assert.match(overlay, /^\s*name:\s*['"]?@deepseek-ai\/dsh-bash-sandbox['"]?\s*$/m);
+    assert.match(overlay, /^\s*timeoutMs:\s*300000\s*$/m);
+    assert.match(overlay, /^\s*maxOutputBytes:\s*16000\s*$/m);
+  });
+
+  it('passes --patch before the first dsh web inner argument', async () => {
+    const supervisor = await readFile(path.join(ROOT, 'bridge', 'supervisor.mjs'), 'utf8');
+    const webArgs = /const webArgs = \[(.*?)\];/.exec(supervisor)?.[1];
+    assert.ok(webArgs, 'supervisor should define webArgs');
+    const patch = webArgs.indexOf("'--patch'");
+    const noOpen = webArgs.indexOf("'--no-open'");
+    assert.ok(patch >= 0, 'webArgs should include --patch');
+    assert.ok(noOpen >= 0, 'webArgs should include --no-open');
+    assert.ok(patch < noOpen, '--patch must precede --no-open');
   });
 });
 

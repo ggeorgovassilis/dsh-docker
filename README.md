@@ -98,6 +98,23 @@ Common core settings (present in both configuration files):
 `scripts/gh-auth.sh` in the tool-local volume. Do not add `GH_TOKEN` to
 `.env`.
 
+### Profile overlay
+
+The image bakes a tracked DSH profile overlay, [`dsh-overlay.yml`](dsh-overlay.yml),
+into `/app/dsh-overlay.yml` and passes it with `--patch` to both DSH processes
+(the web UI and the SDK bridge). `--patch` rows are applied after the profile
+layer and take highest precedence.
+
+The overlay currently sets the `bash-sandbox` tool's foreground command timeout
+to **300 seconds** (`timeoutMs: 300000`, `maxOutputBytes: 16000`), because the
+profile in the DSH home volume uses a 60-second timeout. A patch row replaces
+the matched entry's config wholesale, so every config field must stay restated
+in the overlay.
+
+To change these values, edit `dsh-overlay.yml` and rebuild the image; the
+overlay is not read from the DSH home volume and changing it does not require
+touching that volume.
+
 ## Working on your own projects
 
 DSH's web UI organises work into **workspaces**, and every workspace is a

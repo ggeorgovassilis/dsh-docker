@@ -25,6 +25,9 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 const DSH_BIN = process.env.DSH_BIN || '/app/node_modules/.bin/dsh';
+// Tracked profile overlay baked next to the app. `--patch` rows take highest
+// precedence over the profile layer and are applied to every DSH process.
+const DSH_OVERLAY = path.join(HERE, '..', 'dsh-overlay.yml');
 const WEB_INTERNAL_HOST = process.env.WEB_INTERNAL_HOST || '127.0.0.1';
 const WEB_INTERNAL_PORT = process.env.WEB_INTERNAL_PORT || '8081';
 
@@ -176,7 +179,9 @@ try {
   process.exit(1);
 }
 
-const webArgs = ['web', '--no-open', '--host', WEB_INTERNAL_HOST, '--port', WEB_INTERNAL_PORT];
+// `--patch` must precede the first token the launcher does not recognise
+// (`--no-open`), which starts the inner `dsh web` arguments.
+const webArgs = ['web', '--patch', DSH_OVERLAY, '--no-open', '--host', WEB_INTERNAL_HOST, '--port', WEB_INTERNAL_PORT];
 for (const host of trustedHosts) webArgs.push('--trusted-host', host);
 if (publicUrl !== undefined) webArgs.push('--public-url', publicUrl);
 

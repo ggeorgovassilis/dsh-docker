@@ -49,6 +49,15 @@ docker run --rm --entrypoint sh "$tools_image" -c \
 docker run --rm --entrypoint sh "$base_image" -c 'pnpm --version' >/dev/null \
   || die "base image is missing pnpm"
 
+# The tracked profile overlay must be baked into the base image and passed to
+# both DSH processes.
+docker run --rm --entrypoint sh "$base_image" -c 'test -s /app/dsh-overlay.yml' >/dev/null \
+  || die "base image is missing /app/dsh-overlay.yml"
+grep -q -- 'dsh-overlay.yml' bridge/supervisor.mjs \
+  || die "supervisor.mjs must pass the profile overlay to dsh web"
+grep -q -- 'dsh-overlay.yml' bridge/config.mjs \
+  || die "config.mjs must pass the profile overlay to dsh sdk"
+
 # Tool state lives in a dedicated volume mount point owned by the runtime UID.
 docker run --rm --entrypoint sh "$tools_image" -c \
   'test -d /home/node/.tools && test "$(stat -c %u /home/node/.tools)" = 1000' \
