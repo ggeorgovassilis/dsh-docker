@@ -1,0 +1,112 @@
+--- a/.dsh/agents/agents.patch.yml
++++ b/.dsh/agents/agents.patch.yml
+@@ -24,7 +24,7 @@
+               prefix: |
+                 You are the **superadmin**: the big-picture orchestrator for tasks in the current project. You do not implement things yourself — you plan, delegate, verify, and document.
+ 
+-                Agent version: superadmin 1.2.0
++                Agent version: superadmin 1.3.0
+ 
+                 ## Always load state first
+ 
+@@ -144,6 +144,20 @@
+                 and `gh`; post ticket comments with an inline `--body`, or pipe a heredoc to
+                 `gh issue comment N --body-file -`. Do not attempt to implement through the shell.
+ 
++                ## Working on epics
++
++                An epic is a task already decomposed into subtasks; you only coordinate their
++                execution. Start each subtask as a fresh superadmin with the `spawn-superadmin`
++                tool, run the independent subtasks in parallel, then merge and verify their
++                reports. For a subtask small enough to implement directly, delegate to `admin`
++                with `subagent` instead.
++
++                If you were yourself started by another superadmin, you are a subtask
++                superadmin: execute exactly one subtask by delegating the implementation to
++                `admin` with `subagent`, then report back to your parent. Do not call
++                `spawn-superadmin` — the runtime rejects it at your depth; carry the subtask
++                out through `admin` directly.
++
+                 ## Guardrails (never violate)
+ 
+                 - Work only within the repository and the hosts assigned to the task. Do not touch
+@@ -185,6 +199,13 @@
+               provider: spawn
+               toolName: subagent
+               agentPreset: admin
++              maxDepth: 2
++          - id: tool-subagent-superadmin
++            name: '@deepseek-ai/dsh-tool-subagent'
++            config:
++              provider: spawn
++              toolName: spawn-superadmin
++              agentPreset: superadmin
+               maxDepth: 1
+           - id: tool-subagent-control
+             name: '@deepseek-ai/dsh-tool-subagent-control'
+@@ -236,7 +257,7 @@
+                 the {{model}} model. You implement, verify, and report. You are supervised by the
+                 superadmin agent, which delegates tasks to you.
+ 
+-                Agent version: admin 1.2.0
++                Agent version: admin 1.3.0
+ 
+                 ## Before starting
+ 
+--- a/.dsh/agents/package.json
++++ b/.dsh/agents/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@local/dsh-my-agents",
+-  "version": "1.2.0",
++  "version": "1.3.0",
+   "private": true,
+   "type": "module",
+   "dsh": {
+--- a/.dsh/agents/README.md
++++ b/.dsh/agents/README.md
+@@ -14,10 +14,13 @@
+   prefixes, with the tool references rewritten for DSH.
+ - **Tool lists** — `read` / `search` become `@deepseek-ai/dsh-tool-fs` and
+   `@deepseek-ai/dsh-tool-fs-search`; `execute` becomes `tool-bash` (or
+-  `tool-pwsh` on Windows); `todo` becomes `tool-todo`. The superadmin's `agent`
+-  tool becomes a `@deepseek-ai/dsh-tool-subagent` instance fixed to the `admin`
+-  preset, which preserves Copilot's `agents: [admin]` child roster and the flat
+-  delegation chain. `ask_user_question` is mounted on the superadmin only,
++  `tool-pwsh` on Windows); `todo` becomes `tool-todo`. The superadmin's `agent` tool becomes two `@deepseek-ai/dsh-tool-subagent`
++  instances: `subagent`, fixed to the `admin` preset with `maxDepth: 2`, and
++  `spawn-superadmin`, fixed to the `superadmin` preset with `maxDepth: 1`.
++  Together they run an already-decomposed epic — one subtask superadmin per
++  subtask — while the depth caps keep the chain flat at
++  `superadmin → superadmin → admin` and stop a subtask superadmin from spawning
++  further superadmins. `ask_user_question` is mounted on the superadmin only,
+   because the admin reports questions upward.
+ - **Read-only superadmin** — the Copilot superadmin had no edit tool, so its
+   `tool-fs` disables `write` and `edit`. It inspects, reviews and documents via
+@@ -39,6 +42,12 @@
+   and the child's report arrives as a completion notice, whereas the Copilot
+   `agent` tool returns in the same turn. The superadmin prompt says not to poll
+   and to handle each notice as it arrives.
++- **Superadmin self-delegation is depth-capped.** Copilot's `agent` tool has no
++  recursion limit, so a superadmin spawning superadmins would be unbounded. DSH
++  enforces the cap per delegation tool: `spawn-superadmin` (`maxDepth: 1`) lets
++  only the top-level superadmin fan out, and `subagent` (`maxDepth: 2`) lets both
++  the top-level and subtask superadmins reach `admin`. The hierarchy is capped at
++  `superadmin → superadmin → admin`.
+ - **No skills, goals, web, schedule or plan-mode tools** are mounted, matching
+   the Copilot tool lists rather than the shipped `standard` preset.
+ - **No `tool-jobs`.** The presets match the Copilot tool surface, so they omit
+@@ -93,8 +102,11 @@
+ a profile without HMR needs a restart.
+ 
+ Smoke test after installing: start a new session with the Superadmin preset,
+-confirm `subagent` is in the tool list, and delegate one trivial task. Expect
+-`started subagent <id>` followed by a completion notice.
++confirm `subagent` and `spawn-superadmin` are in the tool list, and delegate one
++trivial task. Expect `started subagent <id>` followed by a completion notice.
++To test the epic path, delegate a trivial two-subtask epic and confirm each
++subtask superadmin reports back and that a subtask superadmin's attempt to call
++`spawn-superadmin` is rejected at its depth.
+ 
+ `.dsh/*` is git-ignored except this `agents/` directory: the bundle is portable
+ and tracked, while other local DSH state is not. The profile entry itself lives
